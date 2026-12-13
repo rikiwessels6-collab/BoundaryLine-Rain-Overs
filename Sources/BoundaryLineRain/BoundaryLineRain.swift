@@ -67,6 +67,8 @@ import QuickLook
 //      no 2026-27 BBL Playing Conditions document was
 //      available to check them against. Update `almanacVersion` and the
 //      relevant constants for those two once that document is in hand.
+//      (13 Dec 2026: BBL now re-checked against the BBL|16 PCs dated
+//      1 Dec 2026; no differences found. See docs/BBL16_NOTES.md.)
 //
 //  What's new in v5.0:
 //    - State persists across app restarts (UserDefaults)
@@ -249,10 +251,7 @@ struct CompRules {
         pdfFileName: "WNCL Playing Conditions 2026-27.pdf"
     )
     
-    // NOT re-verified this pass -- no 2026-27 (or newer) BBL Playing
-    // Conditions document was available. Numbers carried over unchanged
-    // from the prior almanac; confirm against the current document before
-    // relying on this for the coming season.
+    // Re-checked clause by clause against the BBL|16 PCs (1 Dec 2026) on 13 Dec 2026: no differences.
     // BBL|16 (2026/27, 1 December 2026): cl. 11.2.1 (15-min interval), 11.3.3 (10 min after 21 min lost),
     // 12.5.1 (2 x 80 min), 12.6 (no extra time), 12.7.1 (in-game over-rate finish time 84 min; reduced
     // innings = overs x 4 + 3 min, 12.8.2.6 one-over allowance NOT included in the figure shown),

@@ -269,16 +269,36 @@ enum BoundaryLineSelfTests {
         scenario(r, "I2 T20I", .t20i, start: day(19, 0), ball: day(19, 0),
                  stops: [(day(19, 20), day(19, 50))], secondBall: day(20, 58), secondStops: [(day(21, 28), day(21, 45))],
                  expect: [17, 15, 1243, 1258, 1331, 13, 1331])
+
+        // Same answers when the start time carries hidden seconds (match created at e.g. 2:40:47pm).
+        scenario(r, "W4 WBBL, start with hidden seconds", .wbbl, start: day(19, 40), ball: day(19, 50),
+                 stops: [(day(20, 30), day(20, 45))], secondBall: day(21, 18), secondStops: [(day(21, 48), day(22, 5))],
+                 expect: [18, 10, 1273, 1283, 1351, 15, 1352], startSeconds: 47)
+        scenario(r, "B2 BBL, start with hidden seconds", .bbl, start: day(19, 15), ball: day(19, 15),
+                 stops: [(day(19, 45), day(20, 6))], secondBall: day(20, 58), secondStops: [(day(21, 38), day(21, 58))],
+                 expect: [18, 10, 1248, 1258, 1330, 13, 1330], startSeconds: 31)
+        scenario(r, "N2 WNCL, start with hidden seconds", .wncl, start: day(10, 0), ball: day(10, 0),
+                 stops: [(day(11, 0), day(11, 30))], secondBall: day(14, 20), secondStops: [(day(15, 20), day(16, 10))],
+                 expect: [50, 40, 820, 860, 1050, 45, 1081], startSeconds: 59)
+        scenario(r, "I2 T20I, start with hidden seconds", .t20i, start: day(19, 0), ball: day(19, 0),
+                 stops: [(day(19, 20), day(19, 50))], secondBall: day(20, 58), secondStops: [(day(21, 28), day(21, 45))],
+                 expect: [17, 15, 1243, 1258, 1331, 13, 1331], startSeconds: 30)
+        let hs = MatchState(); hs.startMatch(.wbbl)
+        hs.gameStartTime = day(14, 40, 47)
+        r.equal("Start time 2:40:47pm is stored as 2:40:00pm", hs.gameStartTime, day(14, 40))
     }
 
     private static func scenario(_ r: Recorder, _ name: String, _ comp: Competition, start: Date, ball: Date,
-                                 stops: [(Date, Date)], secondBall: Date, secondStops: [(Date, Date)], expect: [Int]) {
+                                 stops: [(Date, Date)], secondBall: Date, secondStops: [(Date, Date)], expect: [Int],
+                                 startSeconds: Int = 0) {
         func mins(_ d: Date) -> Int {
             let c = Calendar.current.dateComponents([.hour, .minute], from: d)
             return (c.hour ?? 0) * 60 + (c.minute ?? 0)
         }
         let ms = MatchState(); ms.startMatch(comp)
-        ms.gameStartTime = start
+        // startSeconds > 0 reproduces the 1.5 (116/117) iPad-vs-Mac bug: a start time set with the
+        // header picker kept the hidden seconds of the moment the match was created.
+        ms.gameStartTime = start.addingTimeInterval(Double(startSeconds))
         ms.recordFirstBall(at: ball)
         var errors: [String] = []
         for (a, b) in stops { if let e = ms.recordStoppage(from: a, to: b) { errors.append(e) } }

@@ -33,6 +33,17 @@ jobs:
             -scheme BoundaryLineRain \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+      - name: Re-run self-tests on other device clocks (Sydney, Perth, London)
+        run: |
+          set -o pipefail
+          for Z in Australia/Sydney Australia/Perth Europe/London; do
+            echo "=== Time zone $Z ==="
+            TEST_RUNNER_TZ=$Z xcodebuild test-without-building \
+              -project BoundaryLineRain.xcodeproj \
+              -scheme BoundaryLineRain \
+              -destination "id=${{ steps.sim.outputs.udid }}" \
+              CODE_SIGNING_ALLOWED=NO 2>&1 | tee -a build.log
+          done
       - name: Summary (errors and self-test result)
         if: always()
         run: |

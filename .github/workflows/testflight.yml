@@ -74,4 +74,12 @@ jobs:
             -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
             -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
             -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} | tail -30
-          echo "### Uploaded 1.5 build $((100 + ${{ github.run_number }})) to App Store Connect" >> "$GITHUB_STEP_SUMMARY"
+          IPA=$(ls build/export/*.ipa | head -1)
+          mkdir -p build/ipa && unzip -q -o "$IPA" -d build/ipa
+          {
+            echo "### Signed entitlements in the uploaded build"
+            echo '```'
+            codesign -d --entitlements :- build/ipa/Payload/*.app 2>/dev/null | plutil -p - 2>/dev/null || echo "(could not read)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "### Uploaded build $((100 + ${{ github.run_number }})) to App Store Connect" >> "$GITHUB_STEP_SUMMARY"

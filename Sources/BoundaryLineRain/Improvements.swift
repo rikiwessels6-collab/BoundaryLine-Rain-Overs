@@ -1,5 +1,5 @@
 // Improvements.swift  (1.5.1)
-// Announcement line, read-back before recording, quick time entry, what-if restart slider,
+// Announcement line, read-back before recording, what-if restart slider,
 // cut-off reminder, undo, version footer, match report PDF, iCloud sync and the first-run guide.
 // None of these change a calculation: they all read the same MatchState figures the board shows.
 
@@ -120,39 +120,6 @@ struct UndoBanner: View {
             .padding(.horizontal, 16)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-    }
-}
-
-// MARK: - Quick time entry (big buttons instead of the scroll wheel)
-
-struct TimeNudgeBar: View {
-    @Binding var time: Date
-    var body: some View {
-        HStack(spacing: 6) {
-            nudge("−5", -5); nudge("−1", -1)
-            Button {
-                time = TU.wholeMinute(Date()); Haptic.light()
-            } label: {
-                Text("Now").font(.system(.body, design: .rounded).weight(.heavy))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(Board.bg).background(Board.gold)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            nudge("+1", 1); nudge("+5", 5)
-        }
-    }
-    private func nudge(_ label: String, _ m: Int) -> some View {
-        Button {
-            time = TU.addMin(TU.wholeMinute(time), m); Haptic.light()
-        } label: {
-            Text(label).font(.system(.body, design: .rounded).weight(.heavy)).monospacedDigit()
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(Board.text).background(Board.panelHi)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(m > 0 ? "Add \(m) minute\(m == 1 ? "" : "s")" : "Subtract \(-m) minute\(m == -1 ? "" : "s")")
     }
 }
 

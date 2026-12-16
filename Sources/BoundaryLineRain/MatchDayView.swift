@@ -181,15 +181,12 @@ struct BoardTimeRow: View {
     let label: String
     @Binding var time: Date
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Text(label).font(.body.weight(.semibold)).foregroundStyle(Board.text)
-                Spacer()
-                DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .environment(\.colorScheme, .dark)
-            }
-            TimeNudgeBar(time: $time)
+        HStack {
+            Text(label).font(.body.weight(.semibold)).foregroundStyle(Board.text)
+            Spacer()
+            DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
+                .labelsHidden()
+                .environment(\.colorScheme, .dark)
         }
     }
 }
@@ -199,7 +196,6 @@ struct OptionalTimeRow: View {
     let label: String
     @Binding var time: Date?
     var body: some View {
-        VStack(spacing: 8) {
         HStack {
             Text(label).font(.body.weight(.semibold)).foregroundStyle(Board.text)
             Spacer()
@@ -224,10 +220,6 @@ struct OptionalTimeRow: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
-        if let t = time {
-            TimeNudgeBar(time: Binding(get: { t }, set: { time = $0 }))
-        }
         }
     }
 }
@@ -669,9 +661,7 @@ struct StoppageEditSheet: View {
         NavigationStack {
             Form {
                 DatePicker("Play stopped", selection: $start, displayedComponents: .hourAndMinute)
-                TimeNudgeBar(time: $start)
                 DatePicker("Play resumed", selection: $end, displayedComponents: .hourAndMinute)
-                TimeNudgeBar(time: $end)
                 Text("\(TU.signedMinBetween(start, end)) min").monospacedDigit()
                 if let o = ms.overs(replacing: delay.id, start: start, end: end) {
                     Text(second ? "\(o) overs in this innings" : "\(o) overs a side")

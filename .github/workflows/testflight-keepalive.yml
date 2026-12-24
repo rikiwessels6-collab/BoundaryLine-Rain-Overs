@@ -1,0 +1,105 @@
+name: Keep TestFlight build fresh
+
+# TestFlight builds stop working 90 days after they're uploaded.
+# Once a week this looks at when the last successful upload ran. If that was
+# 60 or more days ago, it runs the upload again on exactly the same commit:
+# same code, new build number. It never builds code that hasn't already been
+# uploaded, so new work still goes to TestFlight only when you choose.
+#
+# Run by hand: Actions > "Keep TestFlight build fresh" > Run workflow.
+# By hand it's a dry run unless you untick "dry run".
+on:
+  schedule:
+    - cron: "17 20 * * 0"   # every Monday, 6:17 am Brisbane time
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would happen; upload nothing"
+        type: boolean
+        default: true
+      force:
+        description: "Rebuild even if the last upload is under 60 days old"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write    # start the upload workflow and keep this schedule switched on
+  contents: write   # point the testflight-rebuild tag at the last uploaded commit
+
+concurrency:
+  group: testflight-keepalive
+  cancel-in-progress: false
+
+env:
+  UPLOAD_WORKFLOW: testflight.yml
+  MAX_AGE_DAYS: 60
+  REBUILD_TAG: testflight-rebuild
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      FORCE: ${{ inputs.force || 'false' }}
+    steps:
+      # GitHub switches off schedules in public repos after 60 days with no
+      # commits. Re-enabling on every run keeps this weekly check alive.
+      - name: Keep this weekly check switched on
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/testflight-keepalive.yml/enable" || echo "::warning::Could not refresh the schedule"
+
+      - name: Find the last successful upload
+        id: last
+        run: |
+          set -euo pipefail
+          INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$UPLOAD_WORKFLOW/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0] // empty | "\(.head_sha) \(.created_at) \(.html_url)"')
+          if [ -z "$INFO" ]; then echo "::error::No successful run of $UPLOAD_WORKFLOW found"; exit 1; fi
+          read -r SHA CREATED RUN_URL <<< "$INFO"
+          AGE=$(( ( $(date -u +%s) - $(date -u -d "$CREATED" +%s) ) / 86400 ))
+          {
+            echo "Last upload: $CREATED, $AGE days ago, commit \`$SHA\`"
+            echo "$RUN_URL"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "age=$AGE" >> "$GITHUB_OUTPUT"
+
+      - name: Rebuild the same commit if it's due
+        env:
+          SHA: ${{ steps.last.outputs.sha }}
+          AGE: ${{ steps.last.outputs.age }}
+        run: |
+          set -euo pipefail
+          if [ "$AGE" -lt "$MAX_AGE_DAYS" ] && [ "$FORCE" != "true" ]; then
+            echo "Under $MAX_AGE_DAYS days old, so nothing to do. It expires at 90 days." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run: would rebuild commit $SHA now." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # A tag on the exact commit last uploaded, so the rebuild uses the same code.
+          if gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$REBUILD_TAG" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$REBUILD_TAG" -f sha="$SHA" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$REBUILD_TAG" -f sha="$SHA" > /dev/null
+          fi
+
+          START=$(date -u -d '-2 minutes' +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run "$UPLOAD_WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$REBUILD_TAG"
+
+          # Find the upload run, then follow it so a failed upload fails this check too
+          # (GitHub then emails you, and next Monday it tries again).
+          RUN_ID=""
+          for _ in $(seq 1 30); do
+            sleep 10
+            RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$UPLOAD_WORKFLOW/runs?event=workflow_dispatch&per_page=10" \
+              --jq "[.workflow_runs[] | select(.head_sha == \"$SHA\" and .created_at >= \"$START\")][0].id // empty")
+            [ -n "$RUN_ID" ] && break
+          done
+          if [ -z "$RUN_ID" ]; then echo "::error::The upload run didn't start"; exit 1; fi
+          echo "Rebuild started: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60 > /dev/null
+          echo "Upload finished. The new build shows in TestFlight once Apple has processed it." | tee -a "$GITHUB_STEP_SUMMARY"

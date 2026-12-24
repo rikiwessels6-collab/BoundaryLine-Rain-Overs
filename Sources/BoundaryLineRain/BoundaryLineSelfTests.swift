@@ -152,7 +152,12 @@ enum BoundaryLineSelfTests {
         let bInn = EqualOversCalculator.minimumInningsSeconds(competition: .bbl, rules: bbl, minOvers: 5)
         let bCess = EqualOversCalculator.originalCessation(start: day(19, 15), rules: bbl)
         let bLatest = EqualOversCalculator.latestFirstBall(cessation: bCess, inningsSeconds: bInn, intervalMinutes: 10)
-        r.equal("BBL 7:15pm start -> latest 9:20pm (derived: 175 - 5x4 - 5x4 - 10; no CA almanac example for BBL)", bLatest, day(21, 20))
+        r.equal("BBL 7:15pm start -> latest 9:20pm (175 - 5x4 - 5x4 - 10)", bLatest, day(21, 20))
+        // CA BBL Almanac 2026/27 (7 Dec 2026), pp.47-48: 7:40pm start, cessation 10:35pm, 2x20 + 10 = 50 -> 9:45pm.
+        let bCess2 = EqualOversCalculator.originalCessation(start: day(19, 40), rules: bbl)
+        r.equal("BBL 7:40pm start -> scheduled cessation 10:35pm", bCess2, day(22, 35))
+        r.equal("BBL latest first ball = 9:45pm (CA BBL almanac example)",
+                EqualOversCalculator.latestFirstBall(cessation: bCess2, inningsSeconds: bInn, intervalMinutes: 10), day(21, 45))
     }
 
     // MARK: 3. First innings: late start followed by rain (defect 1) and start anchor
@@ -479,6 +484,31 @@ enum BoundaryLineSelfTests {
             delays: [InningsDelay(start: day(16), end: TU.addMin(day(16), 17), allowanceMinutes: 0)],
             completedOvers: 10, completedBalls: 0, extraTimeAlreadyUsed: 0, earlyStartCredit: 5)
         r.equal("BBL Table 4: 17 min lost with 5 min early-start credit -> 17 overs", s2.revisedOvers, 17)
+
+        // Appendix N Example 3 (worked example in the PCs): 2:40pm start, stopped 3:20pm after 10 overs (B = 40),
+        // resumes 4:05pm. 45 min lost, interval 15 -> 10 recoups 5, so 40 effective: G = 120, H = 30, 15 overs a side.
+        // 1st innings ends 4:25pm, 2nd starts 4:35pm, scheduled finish stays 5:35pm.
+        let n3 = MatchState(); n3.startMatch(.bbl)
+        n3.gameStartTime = day(14, 40); n3.LS_actualStart = day(14, 40)
+        n3.B_timeInProgress = 40; n3.C_playingTimeLost = 45
+        n3.J_startOrRecommence = day(16, 5)
+        n3.updateIntervalIfNeeded()
+        r.near("BBL App N Ex 3: 45 min lost (interval credit 5) -> H = 30", n3.firstInningsLoss.totalOvers, 30)
+        let n3p = n3.firstInningsPlan
+        r.equal("BBL App N Ex 3: 15 overs; 1st ends 4:25, 2nd starts 4:35, finish 5:35",
+                [n3p.oversPerTeam, n3p.firstCessation == day(16, 25) ? 1 : 0, n3p.secondStart == day(16, 35) ? 1 : 0,
+                 n3p.secondCessation == day(17, 35) ? 1 : 0], [15, 1, 1, 1])
+
+        // Termination (App J.1.2, S unrounded vs T): 7:15pm start, cessation 10:10pm, restart 8:59pm with 60 min lost
+        // (interval 10). R = 71, S = 17.75. 18 faced -> terminated; 2nd innings floor(S) = 17 (8:59 + 10 + 68 min
+        // ends after 10:10, so it stays rounded down).
+        let tb = MatchState(); tb.startMatch(.bbl)
+        tb.gameStartTime = day(19, 15); tb.recordFirstBall(at: day(19, 15))
+        let cb = tb.terminationCheck(restartingAt: day(20, 59), oversFaced: 18, totalLost: 60)
+        r.equal("Termination BBL: R 71, S 17.75, terminated (18 faced), 2nd innings 17",
+                [cb.minutes, Int((cb.potentialOvers * 100).rounded()), cb.terminated ? 1 : 0, cb.secondInningsOvers], [71, 1775, 1, 17])
+        let cb2 = tb.terminationCheck(restartingAt: day(20, 59), oversFaced: 17, totalLost: 60)
+        r.equal("Termination BBL: same restart, 17 faced -> continues (S 17.75 > 17)", [cb2.terminated ? 1 : 0], [0])
     }
 
     // MARK: 6. ICC Men's ODI / T20I (PCs effective October 2026)

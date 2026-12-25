@@ -410,6 +410,22 @@ extension MatchState {
         return true
     }
 
+    /// Plain words for when rain leaves the 2nd innings no more overs than have already been bowled
+    /// (nil while the innings can continue). With the minimum bowled the result goes to DLS (cl. 16.4);
+    /// with fewer, there is no result unless one was already reached (cl. 13.7.2.2.3).
+    func secondInningsEndMessage(_ w: SecondInningsWorksheet) -> String? {
+        guard w.inningsCannotContinue else { return nil }
+        let bowled = "\(w.bowledBalls / 6).\(w.bowledBalls % 6)"
+        let minimum = minimumOversForResult
+        var text = "2nd innings cannot continue: the revised allocation is \(w.revisedOvers) overs and \(bowled) overs have already been bowled."
+        if w.bowledBalls < minimum * 6 {
+            text += " Fewer than \(minimum) overs have been bowled, so there is no result unless one was already reached."
+        } else {
+            text += " The result is decided by DLS (cl. 16.4). Confirm with the match referee."
+        }
+        return text
+    }
+
     /// Only the warnings that stop a calculation being used.
     var blockingWarnings: [ValidationWarning] {
         let all = matchPhase == .second && secondInningsStarted
@@ -419,6 +435,17 @@ extension MatchState {
 }
 
 extension TU {
+    /// Minutes after midnight shown on the clock face (date ignored).
+    static func clockMinutes(_ d: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+    /// True when a restart clock time is the same as or earlier than the stop, so the app would read it
+    /// as the next day (after midnight). The screens ask before recording such a stoppage.
+    static func restartIsNextDay(stop: Date, restart: Date) -> Bool {
+        clockMinutes(restart) <= clockMinutes(stop)
+    }
+
     /// Overs as a whole number, or to 2 decimals where the sheet keeps a fraction (e.g. 10.67).
     static func fmtOvers(_ v: Double) -> String {
         abs(v - v.rounded()) < 0.005 ? "\(Int(v.rounded()))" : String(format: "%.2f", v)

@@ -1408,8 +1408,8 @@ final class MatchState: ObservableObject {
                                                          completedBalls: secondInningsCompletedBalls,
                                                          extraTimeAlreadyUsed: firstInningsLoss.extraApplied,
                                                          earlyStartCredit: F3_additionalTimeAvail)
-        if worksheet.exceedsCompletedOvers {
-            w.append(ValidationWarning(message: "Calculated revised overs are fewer than legal overs already faced. Check interruption details and refer to match officials; do not use this result.", severity: .error))
+        if let end = secondInningsEndMessage(worksheet) {
+            w.append(ValidationWarning(message: end, severity: .error))
         }
         if !secondInningsDelays.isEmpty {
             w.append(ValidationWarning(message: "Logged delays are cumulative. Confirm completed overs and any revised cessation with match officials; this remains a time-based projection, not a verified revised cessation schedule.", severity: .info))
@@ -2731,6 +2731,11 @@ struct SecondInningsWorksheet {
     let scheduledMinutes: Int        // K: ceil(J * minutes per over)
     let revisedCessation: Date       // L: restart + (K - C)
     let exceedsCompletedOvers: Bool
+    /// Legal balls already bowled in this innings (completed overs x 6 + balls), as entered.
+    var bowledBalls: Int = 0
+    /// True when the revised allocation is no more than what has already been bowled, so the
+    /// innings cannot continue (cl. 13.7.2.2.1: the side batting second has had its revised overs).
+    var inningsCannotContinue: Bool { bowledBalls > 0 && revisedOvers * 6 <= bowledBalls }
     
     // PROPOSED FIX (defects 3 and 8; CA Appendix J 1.4 step F and cl. 13.7.2.2.2):
     //  - extra time is ONE match-wide pool (WNCL cl. 12.7.1), applied automatically and reduced by what
@@ -2758,7 +2763,8 @@ struct SecondInningsWorksheet {
                                       netLostMinutes: net, oversLost: lostOvers, revisedOvers: revised,
                                       scheduledMinutes: minutes,
                                       revisedCessation: TU.addMin(restart, max(0, minutes - played)),
-                                      exceedsCompletedOvers: revised < usedOvers)
+                                      exceedsCompletedOvers: revised < usedOvers,
+                                      bowledBalls: max(0, completedOvers) * 6 + min(5, max(0, completedBalls)))
     }
 }
 

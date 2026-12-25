@@ -500,6 +500,11 @@ struct TU {
     static func signedMinBetween(_ a: Date, _ b: Date) -> Int {
         Int((b.timeIntervalSince(a) / 60.0).rounded())
     }
+    /// The same time with any seconds removed (e.g. 2:40:47pm -> 2:40:00pm). Every stored match
+    /// time is kept to the whole minute so two devices given the same clock times agree exactly.
+    static func wholeMinute(_ d: Date) -> Date {
+        Calendar.current.dateInterval(of: .minute, for: d)?.start ?? d
+    }
     static func addMin(_ d: Date, _ m: Int) -> Date {
         Calendar.current.date(byAdding: .minute, value: m, to: d) ?? d
     }
@@ -741,7 +746,7 @@ final class MatchState: ObservableObject {
         didSet { Store.save(timelineEvents, key: "blTimelineEvents") }
     }
     @Published var confirmedCessation: Date? = nil {
-        didSet {
+        didSet { if let v = confirmedCessation, v != TU.wholeMinute(v) { confirmedCessation = TU.wholeMinute(v) };
             if let confirmedCessation { Store.saveDate(confirmedCessation, key: "blConfirmedCessation") }
             else { Store.defaults.removeObject(forKey: "blConfirmedCessation") }
         }
@@ -754,7 +759,7 @@ final class MatchState: ObservableObject {
     /// A stoppage that has been started with "Play stopped" but not yet ended.
     /// Persisted so a force-quit during rain does not lose the off-field time.
     @Published var openStoppageStart: Date? = nil {
-        didSet {
+        didSet { if let v = openStoppageStart, v != TU.wholeMinute(v) { openStoppageStart = TU.wholeMinute(v) };
             if let openStoppageStart { Store.saveDate(openStoppageStart, key: "blOpenStoppage") }
             else { Store.defaults.removeObject(forKey: "blOpenStoppage") }
         }
@@ -832,7 +837,7 @@ final class MatchState: ObservableObject {
         didSet { Store.saveBool(rescheduledCessationEnabled, key: "reschedEnabled") }
     }
     @Published var rescheduledCessation: Date = Date() {
-        didSet { Store.saveDate(rescheduledCessation, key: "reschedCessation") }
+        didSet { if rescheduledCessation != TU.wholeMinute(rescheduledCessation) { rescheduledCessation = TU.wholeMinute(rescheduledCessation) }; Store.saveDate(rescheduledCessation, key: "reschedCessation") }
     }
     // Enter legal overs completed at the latest interruption; never reduce the
     // revised allocation below overs already completed.
@@ -869,7 +874,7 @@ final class MatchState: ObservableObject {
     // The user-selected scenario clock drives all "Use clock" inputs and
     // timeline markers. It stays fixed until manually edited or reset to Now.
     @Published var calculationClockTime: Date = Date() {
-        didSet { Store.saveDate(calculationClockTime, key: "calculationClockTime") }
+        didSet { if calculationClockTime != TU.wholeMinute(calculationClockTime) { calculationClockTime = TU.wholeMinute(calculationClockTime) }; Store.saveDate(calculationClockTime, key: "calculationClockTime") }
     }
     
     // PROPOSED FIX (persistence): true while loadFromDisk()/restoreSnapshot() assign
@@ -878,7 +883,7 @@ final class MatchState: ObservableObject {
     private var isRestoringState = false
 
     @Published var gameStartTime: Date = Date() {
-        didSet {
+        didSet { if gameStartTime != TU.wholeMinute(gameStartTime) { gameStartTime = TU.wholeMinute(gameStartTime) };
             Store.saveDate(gameStartTime, key: "gameStartTime")
             if isRestoringState { return }
             // A new scheduled start must also move the first-innings anchor
@@ -899,7 +904,7 @@ final class MatchState: ObservableObject {
         }
     }
     @Published var LS_actualStart: Date = Date() {
-        didSet { Store.saveDate(LS_actualStart, key: "LS_actualStart") }
+        didSet { if LS_actualStart != TU.wholeMinute(LS_actualStart) { LS_actualStart = TU.wholeMinute(LS_actualStart) }; Store.saveDate(LS_actualStart, key: "LS_actualStart") }
     }
     @Published var A_netPlayingTime: Int = 420 {
         didSet { Store.saveInt(A_netPlayingTime, key: "A_npt") }
@@ -917,7 +922,7 @@ final class MatchState: ObservableObject {
         didSet { Store.saveInt(E_timeFromReducedInterval, key: "E_tfri") }
     }
     @Published var J_startOrRecommence: Date = Date() {
-        didSet { Store.saveDate(J_startOrRecommence, key: "J_sor") }
+        didSet { if J_startOrRecommence != TU.wholeMinute(J_startOrRecommence) { J_startOrRecommence = TU.wholeMinute(J_startOrRecommence) }; Store.saveDate(J_startOrRecommence, key: "J_sor") }
     }
     @Published var M_intervalLength: Int = 30 {
         didSet { Store.saveInt(M_intervalLength, key: "M_il") }
@@ -926,28 +931,28 @@ final class MatchState: ObservableObject {
         didSet { Store.saveInt(A2_maxOvers, key: "A2_mo") }
     }
     @Published var C2_startTime: Date = Date() {
-        didSet { Store.saveDate(C2_startTime, key: "C2_st") }
+        didSet { if C2_startTime != TU.wholeMinute(C2_startTime) { C2_startTime = TU.wholeMinute(C2_startTime) }; Store.saveDate(C2_startTime, key: "C2_st") }
     }
     @Published var H_maxOversAtStart: Int = 50 {
         didSet { Store.saveInt(H_maxOversAtStart, key: "H_moas") }
     }
     @Published var A3_startOfInnings: Date = Date() {
-        didSet { Store.saveDate(A3_startOfInnings, key: "A3_soi") }
+        didSet { if A3_startOfInnings != TU.wholeMinute(A3_startOfInnings) { A3_startOfInnings = TU.wholeMinute(A3_startOfInnings) }; Store.saveDate(A3_startOfInnings, key: "A3_soi") }
     }
     @Published var B3_startOfInterruption: Date = Date() {
-        didSet { Store.saveDate(B3_startOfInterruption, key: "B3_soi") }
+        didSet { if B3_startOfInterruption != TU.wholeMinute(B3_startOfInterruption) { B3_startOfInterruption = TU.wholeMinute(B3_startOfInterruption) }; Store.saveDate(B3_startOfInterruption, key: "B3_soi") }
     }
     @Published var D3_restartTime: Date = Date() {
-        didSet { Store.saveDate(D3_restartTime, key: "D3_rt") }
+        didSet { if D3_restartTime != TU.wholeMinute(D3_restartTime) { D3_restartTime = TU.wholeMinute(D3_restartTime) }; Store.saveDate(D3_restartTime, key: "D3_rt") }
     }
     @Published var F3_additionalTimeAvail: Int = 0 {
         didSet { Store.saveInt(F3_additionalTimeAvail, key: "F3_ata") }
     }
     @Published var P_proposedRestart: Date = Date() {
-        didSet { Store.saveDate(P_proposedRestart, key: "P_pr") }
+        didSet { if P_proposedRestart != TU.wholeMinute(P_proposedRestart) { P_proposedRestart = TU.wholeMinute(P_proposedRestart) }; Store.saveDate(P_proposedRestart, key: "P_pr") }
     }
     @Published var Q_rescheduledCutoff: Date = Date() {
-        didSet { Store.saveDate(Q_rescheduledCutoff, key: "Q_rc") }
+        didSet { if Q_rescheduledCutoff != TU.wholeMinute(Q_rescheduledCutoff) { Q_rescheduledCutoff = TU.wholeMinute(Q_rescheduledCutoff) }; Store.saveDate(Q_rescheduledCutoff, key: "Q_rc") }
     }
     @Published var T_completeOversFaced: Int = 0 {
         didSet { Store.saveInt(T_completeOversFaced, key: "T_cof") }
@@ -1182,6 +1187,15 @@ final class MatchState: ObservableObject {
         return snapshotSignature(makeSnapshot(label: saved.label)) != snapshotSignature(saved)
     }
     
+    /// The whole match as it stands, for Undo and iCloud sync (not added to saved matches).
+    func undoPoint() -> Snapshot { makeSnapshot(label: "Undo") }
+    /// Puts the match back as it was at `s`, keeping the link to the saved copy.
+    func restoreUndoPoint(_ s: Snapshot) {
+        let saved = currentSavedMatchID
+        restoreSnapshot(s)
+        currentSavedMatchID = saved
+    }
+
     func saveCurrentMatch() {
         let previous = snapshots.first(where: { $0.id == currentSavedMatchID })
         var snapshot = makeSnapshot(label: previous?.label ?? "\(competition.fullName) — \(teamA.isEmpty ? "Match" : teamA) \(teamB.isEmpty ? "" : "v \(teamB)")")
@@ -3822,6 +3836,8 @@ struct BrandHeader: View {
     @State private var showMatchDetails = false
     @State private var showExitMatch = false
     @State private var shareText = ""
+    @State private var showGuide = false
+    @ObservedObject private var sync = CloudSync.shared
     
     /// Only the actions an umpire needs mid-match stay as visible icons; the rest live in "More".
     private var hasSavedExtras: Bool { !ms.snapshots.isEmpty || !ms.matchHistory.isEmpty }
@@ -3900,6 +3916,12 @@ struct BrandHeader: View {
                     Button { showAbout = true } label: {
                         Label("About & Rules", systemImage: "info.circle")
                     }
+                    Button { showGuide = true } label: {
+                        Label("Quick guide", systemImage: "questionmark.circle")
+                    }
+                    Toggle(isOn: $sync.enabled) {
+                        Label("Sync match via iCloud", systemImage: "icloud")
+                    }
                     Divider()
                     Button { if ms.currentMatchHasUnsavedChanges { showExitMatch = true } else { ms.leaveMatch() } } label: {
                         Label("Back to home / Change competition", systemImage: "house")
@@ -3931,7 +3953,9 @@ struct BrandHeader: View {
                 HStack {
                     Text("Game Start").foregroundStyle(.secondary)
                     Spacer()
-                    DatePicker("", selection: $ms.gameStartTime, displayedComponents: [.hourAndMinute])
+                    DatePicker("", selection: Binding(get: { ms.gameStartTime },
+                                                      set: { ms.setScheduledStart(clock: $0) }),
+                               displayedComponents: [.hourAndMinute])
                         .labelsHidden().datePickerStyle(.compact).font(.title3)
                     
                 }
@@ -3986,6 +4010,7 @@ struct BrandHeader: View {
         .sheet(isPresented: $showMatch) { MatchContextSheet().environmentObject(ms) }
         .sheet(isPresented: $showShare) { ShareSheet(items: [shareText]) }
         .sheet(isPresented: $showHistory) { MatchHistorySheet().environmentObject(ms) }
+        .sheet(isPresented: $showGuide) { WalkthroughSheet() }
         .confirmationDialog("Return to competition selection?", isPresented: $showExitMatch) {
             Button("Save and return") {
                 ms.saveCurrentMatch()
@@ -4570,6 +4595,8 @@ struct LiveMatchSummaryView: View {
 
 struct ContentView: View {
     @StateObject private var ms = MatchState()
+    @State private var showWalkthrough = Walkthrough.shouldShow
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: Tab = .firstInns
     @State private var selectedComp: Competition = .odc
     
@@ -4577,7 +4604,10 @@ struct ContentView: View {
         ZStack {
             (ms.matchIsActive ? Board.bg : AppTheme.bg).ignoresSafeArea()
             if !ms.matchIsActive {
-                CompetitionLandingView().environmentObject(ms)
+                VStack(spacing: 0) {
+                    CloudSyncBanner().padding(.top, 8)
+                    CompetitionLandingView().environmentObject(ms)
+                }
             } else {
                 VStack(spacing: 10) {
                     BrandHeader(selectedComp: $selectedComp)
@@ -4593,7 +4623,14 @@ struct ContentView: View {
             DemoSetup.apply(to: ms)
             #endif
             selectedComp = ms.competition
+            CloudSync.shared.attach(ms)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { CloudSync.shared.check() }
+        }
+        .sheet(isPresented: $showWalkthrough, onDismiss: {
+            UserDefaults.standard.set(true, forKey: Walkthrough.key)
+        }) { WalkthroughSheet() }
         .onChange(of: ms.matchIsActive) { _, active in
             if active { selectedTab = .firstInns; selectedComp = ms.competition }
         }

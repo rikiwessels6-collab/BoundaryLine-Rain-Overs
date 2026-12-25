@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.5"
+    MARKETING_VERSION: "1.5.1"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   BoundaryLineRain:
@@ -20,6 +20,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.boundarylineapps.gwl   # App Store Connect: BoundaryLine GWL, Apple ID 6763422575
         GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: BoundaryLineRain.entitlements   # iCloud key-value store (match sync, 1.5.1)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: "BoundaryLine GWL"
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO

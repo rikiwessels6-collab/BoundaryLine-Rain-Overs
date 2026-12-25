@@ -28,6 +28,7 @@ struct MatchDayView: View {
                 .padding(.horizontal, 16).padding(.bottom, 10)
             ScrollView {
                 VStack(spacing: 14) {
+                    CloudSyncBanner().padding(.horizontal, -16)
                     switch ms.matchPhase {
                     case .before:  BeforePlayPanel()
                     case .first:   FirstInningsPanel()
@@ -41,13 +42,15 @@ struct MatchDayView: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 14)
                     }
                     .buttonStyle(.plain)
+                    MatchFooter()
                 }
-                .padding(.horizontal, 16).padding(.bottom, 30)
+                .padding(.horizontal, 16).padding(.bottom, 90)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
         }
         .background(Board.bg.ignoresSafeArea())
+        .overlay(alignment: .bottom) { UndoBanner().padding(.bottom, 8) }
         .sheet(isPresented: $showWorking) { WorkingSheet().environmentObject(ms) }
         .sheet(isPresented: $showShare) { ShareSheet(items: [ms.generateSummary()]) }
     }
@@ -329,6 +332,7 @@ struct StoppageControl: View {
     @State private var recorded = false
     @State private var open = false
     @State private var showStartBy = false
+    @State private var confirming = false
 
     #if DEBUG
     /// Debug-only screenshot set-up: opens the calculator with these times and the start-by table.
@@ -407,25 +411,37 @@ struct StoppageControl: View {
                         Spacer()
                         Text("\(TU.minBetween(s, r)) min").font(.headline.monospacedDigit()).foregroundStyle(Board.rain)
                     }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Slider(value: Binding(
+                            get: { Double(min(300, max(1, TU.minBetween(s, r)))) },
+                            set: { restartAtValue = TU.addMin(TU.wholeMinute(s), Int($0.rounded())) }),
+                               in: 1...300, step: 1)
+                            .tint(Board.rain)
+                        Text("Drag to try other restart times").font(.caption).foregroundStyle(Board.dim)
+                    }
                     result(stoppedAt: s, restart: r)
                 } else {
                     Text(stoppedAtValue == nil ? "Add when play stopped." : "Add a restart time to see the overs.")
                         .font(.callout).foregroundStyle(Board.dim)
                 }
             }
-            if let s = stoppedAtValue { startByTable(stoppedAt: s) }
+            if let s = stoppedAtValue {
+                BoardSection(title: "Cut-off") { CutOffRow(stoppedAt: s) }
+                startByTable(stoppedAt: s)
+            }
             BigActionButton(title: "Record stoppage (play restarted)", systemImage: "checkmark.circle.fill",
                             color: restart == nil ? Board.panelHi : Board.pitch,
                             foreground: restart == nil ? Board.dim : Board.bg) {
-                guard let s = stoppedAtValue, let r = restart else {
+                guard stoppedAtValue != nil, restart != nil else {
                     message = "Add both times first."; Haptic.warning(); return
                 }
-                message = ms.recordStoppage(from: s, to: r)
-                if message == nil, ms.matchPhase != .second { ms.firstInningsOversFaced = oversFaced }
-                if message == nil {
-                    Haptic.success(); recorded = true
-                    withAnimation { open = false }
-                } else { Haptic.warning() }
+                confirming = true
+            }
+            .alert("Check before recording", isPresented: $confirming) {
+                Button("Record") { record() }
+                Button("Change", role: .cancel) { }
+            } message: {
+                Text(readBackText)
             }
             if let message {
                 Text(message).font(.callout.weight(.semibold)).foregroundStyle(Board.stop)
@@ -437,6 +453,26 @@ struct StoppageControl: View {
         .onChange(of: restartAtValue) { _, _ in message = nil }
     }
 
+    private var readBackText: String {
+        guard let s = stoppedAtValue, let r = restart else { return "" }
+        return ms.readBack(stoppedAt: s, restart: r, oversFaced: ms.matchPhase == .second ? nil : oversFaced)
+    }
+
+    private func record() {
+        guard let s = stoppedAtValue, let r = restart else { return }
+        var error: String?
+        UndoCenter.shared.perform(ms, "Stoppage \(TU.shortTime(ms.onMatchDay(s)))–\(TU.shortTime(r)) recorded") {
+            error = ms.recordStoppage(from: s, to: r)
+            if error == nil, ms.matchPhase != .second { ms.firstInningsOversFaced = oversFaced }
+            return error == nil
+        }
+        message = error
+        if error == nil {
+            Haptic.success(); recorded = true
+            withAnimation { open = false }
+        } else { Haptic.warning() }
+    }
+
     @ViewBuilder private func result(stoppedAt: Date, restart: Date) -> some View {
         if ms.matchPhase == .second, let w = ms.secondInningsPreview(stoppedAt: stoppedAt, resumingAt: restart) {
             VStack(alignment: .leading, spacing: 4) {
@@ -445,6 +481,8 @@ struct StoppageControl: View {
                     .foregroundStyle(Board.gold)
                 Text("\(w.oversLost) overs lost · innings ends \(TU.shortTime(w.revisedCessation))")
                     .font(.headline).foregroundStyle(Board.text)
+                AnnouncementCard(text: ms.announcement(restart: restart, plan: nil, second: w))
+                    .padding(.top, 6)
             }
         } else if let p = ms.firstInningsPreview(stoppedAt: stoppedAt, resumingAt: restart) {
             VStack(alignment: .leading, spacing: 4) {
@@ -453,6 +491,8 @@ struct StoppageControl: View {
                     .foregroundStyle(Board.gold)
                 Text("1st innings ends \(TU.shortTime(p.firstCessation)) · break \(TU.minBetween(p.firstCessation, p.secondStart)) min · match ends \(TU.shortTime(p.secondCessation))")
                     .font(.headline).foregroundStyle(Board.text)
+                AnnouncementCard(text: ms.announcement(restart: restart, plan: p, second: nil))
+                    .padding(.top, 6)
                 if let t = oversFaced {
                     let c = ms.terminationCheck(restartingAt: restart, oversFaced: t,
                         totalLost: max(0, TU.minBetween(ms.gameStartTime, ms.LS_actualStart)) + ms.C_playingTimeLost + TU.minBetween(ms.onMatchDay(stoppedAt), restart))
@@ -582,7 +622,7 @@ struct LateStartEditSheet: View {
                 }
                 Section {
                     Button("Remove late start (play started on time)", role: .destructive) {
-                        if ms.correctFirstBall(to: ms.gameStartTime) { dismiss() } else { failed = true }
+                        if UndoCenter.shared.perform(ms, "Late start removed", { ms.correctFirstBall(to: ms.gameStartTime) }) { dismiss() } else { failed = true }
                     }
                 }
             }
@@ -593,7 +633,7 @@ struct LateStartEditSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if ms.correctFirstBall(to: firstBall) { dismiss() } else { failed = true; Haptic.warning() }
+                        if UndoCenter.shared.perform(ms, "First ball changed to \(TU.shortTime(ms.onMatchDay(firstBall)))", { ms.correctFirstBall(to: firstBall) }) { dismiss() } else { failed = true; Haptic.warning() }
                     }
                 }
             }
@@ -657,8 +697,11 @@ struct StoppageEditSheet: View {
                 }
                 Section {
                     Button("Delete this stoppage", role: .destructive) {
-                        if second { ms.secondInningsDelays.removeAll { $0.id == delay.id } }
-                        else { ms.deleteFirstInningsDelay(id: delay.id) }
+                        UndoCenter.shared.perform(ms, "Stoppage \(TU.shortTime(delay.start))–\(TU.shortTime(delay.end)) deleted") {
+                            if second { ms.secondInningsDelays.removeAll { $0.id == delay.id } }
+                            else { ms.deleteFirstInningsDelay(id: delay.id) }
+                            return true
+                        }
                         dismiss()
                     }
                 }
@@ -672,8 +715,10 @@ struct StoppageEditSheet: View {
                         let s0 = ms.onMatchDay(start)
                         var e0 = ms.onMatchDay(end)
                         if e0 <= s0 { e0 = TU.addMin(e0, 24 * 60) }
-                        let ok = second ? ms.editSecondInningsDelay(id: delay.id, start: s0, end: e0)
-                                        : ms.editFirstInningsDelay(id: delay.id, start: s0, end: e0)
+                        let ok = UndoCenter.shared.perform(ms, "Stoppage changed to \(TU.shortTime(s0))–\(TU.shortTime(e0))") {
+                            second ? ms.editSecondInningsDelay(id: delay.id, start: s0, end: e0)
+                                   : ms.editFirstInningsDelay(id: delay.id, start: s0, end: e0)
+                        }
                         if ok { dismiss() } else { failed = true; Haptic.warning() }
                     }
                 }
@@ -734,6 +779,7 @@ struct FirstInningsPanel: View {
                       (loss.extraApplied > 0 ? " · extra time used \(loss.extraApplied) min" : "") +
                       (loss.intervalCredit > 0 ? " · break shortened by \(loss.intervalCredit) min" : "")
                     : nil)
+            if loss.totalLoss > 0 { AnnouncementCard(text: ms.currentAnnouncement) }
             StoppageControl()
             StoppageListSection(second: false)
             BigActionButton(title: "1st innings complete", systemImage: "flag.checkered",
@@ -782,10 +828,12 @@ struct SecondInningsPanel: View {
             }
             BigActionButton(title: "First ball bowled now", systemImage: "figure.cricket", color: Board.pitch,
                             foreground: Board.bg) {
-                ms.beginSecondInnings(at: Date(), overs: overs); Haptic.success()
+                UndoCenter.shared.perform(ms, "2nd innings started") { ms.beginSecondInnings(at: Date(), overs: overs); return true }
+                Haptic.success()
             }
             Button("Record first ball at \(TU.shortTime(firstBall)) instead") {
-                ms.beginSecondInnings(at: firstBall, overs: overs); Haptic.success()
+                UndoCenter.shared.perform(ms, "2nd innings started \(TU.shortTime(ms.onMatchDay(firstBall)))") { ms.beginSecondInnings(at: firstBall, overs: overs); return true }
+                Haptic.success()
             }
             .font(.callout.weight(.semibold)).foregroundStyle(Board.gold)
         }
@@ -811,6 +859,7 @@ struct SecondInningsPanel: View {
             if w.exceedsCompletedOvers {
                 BlockingBanner(warnings: [ValidationWarning(message: "Revised overs are fewer than the overs already bowled. Check the stoppage times.", severity: .error)])
             }
+            AnnouncementCard(text: ms.currentAnnouncement)
             StoppageControl()
             StoppageListSection(second: true)
             BoardSection(title: "Overs bowled (optional)") {
@@ -835,6 +884,8 @@ struct SummaryPanel: View {
     @EnvironmentObject var ms: MatchState
     @Binding var showShare: Bool
     @State private var saved = false
+    @State private var reportURL: URL?
+    @State private var reportFailed = false
 
     var body: some View {
         let plan = ms.firstInningsPlan
@@ -849,12 +900,21 @@ struct SummaryPanel: View {
                                ("Match ends", TU.shortTime(ms.secondInningsStarted ? w.revisedCessation : plan.secondCessation))])
             StoppageListSection(second: false)
             StoppageListSection(second: true)
-            BigActionButton(title: "Share with scorers & referee", systemImage: "square.and.arrow.up",
-                            color: Board.gold, foreground: Board.bg) { showShare = true }
+            AnnouncementCard(text: ms.currentAnnouncement)
+            BigActionButton(title: "Match report (PDF)", systemImage: "doc.richtext.fill",
+                            color: Board.gold, foreground: Board.bg) {
+                if let url = MatchReport.pdf(ms) { reportURL = url } else { reportFailed = true }
+            }
+            if reportFailed { Text("Couldn't create the PDF.").font(.callout).foregroundStyle(Board.stop) }
+            BigActionButton(title: "Share as text", systemImage: "square.and.arrow.up",
+                            color: Board.panelHi) { showShare = true }
             BigActionButton(title: saved ? "Saved" : "Save match", systemImage: saved ? "checkmark" : "tray.and.arrow.down",
                             color: Board.panelHi) {
                 ms.saveCurrentMatch(); saved = true; Haptic.success()
             }
+        }
+        .sheet(item: Binding(get: { reportURL.map { ReportFile(url: $0) } }, set: { reportURL = $0?.url })) { f in
+            ShareSheet(items: [f.url])
         }
     }
 }
@@ -891,3 +951,6 @@ struct WorkingSheet: View {
         }
     }
 }
+
+/// Identifiable wrapper so the report sheet can be driven by its file.
+struct ReportFile: Identifiable { let url: URL; var id: String { url.path } }

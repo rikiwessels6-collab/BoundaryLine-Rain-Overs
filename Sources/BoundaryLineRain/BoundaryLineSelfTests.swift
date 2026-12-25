@@ -81,6 +81,8 @@ enum BoundaryLineSelfTests {
         bundledPDFs(r)
         flow(r)
         deviceScript(r)
+        improvements(r)
+        reviewFixes(r)
         icc(r)                                   // before persistence: that group deliberately corrupts stored data
         persistence(r, suite: suite, temp: temp)
         return r.results
@@ -269,16 +271,36 @@ enum BoundaryLineSelfTests {
         scenario(r, "I2 T20I", .t20i, start: day(19, 0), ball: day(19, 0),
                  stops: [(day(19, 20), day(19, 50))], secondBall: day(20, 58), secondStops: [(day(21, 28), day(21, 45))],
                  expect: [17, 15, 1243, 1258, 1331, 13, 1331])
+
+        // Same answers when the start time carries hidden seconds (match created at e.g. 2:40:47pm).
+        scenario(r, "W4 WBBL, start with hidden seconds", .wbbl, start: day(19, 40), ball: day(19, 50),
+                 stops: [(day(20, 30), day(20, 45))], secondBall: day(21, 18), secondStops: [(day(21, 48), day(22, 5))],
+                 expect: [18, 10, 1273, 1283, 1351, 15, 1352], startSeconds: 47)
+        scenario(r, "B2 BBL, start with hidden seconds", .bbl, start: day(19, 15), ball: day(19, 15),
+                 stops: [(day(19, 45), day(20, 6))], secondBall: day(20, 58), secondStops: [(day(21, 38), day(21, 58))],
+                 expect: [18, 10, 1248, 1258, 1330, 13, 1330], startSeconds: 31)
+        scenario(r, "N2 WNCL, start with hidden seconds", .wncl, start: day(10, 0), ball: day(10, 0),
+                 stops: [(day(11, 0), day(11, 30))], secondBall: day(14, 20), secondStops: [(day(15, 20), day(16, 10))],
+                 expect: [50, 40, 820, 860, 1050, 45, 1081], startSeconds: 59)
+        scenario(r, "I2 T20I, start with hidden seconds", .t20i, start: day(19, 0), ball: day(19, 0),
+                 stops: [(day(19, 20), day(19, 50))], secondBall: day(20, 58), secondStops: [(day(21, 28), day(21, 45))],
+                 expect: [17, 15, 1243, 1258, 1331, 13, 1331], startSeconds: 30)
+        let hs = MatchState(); hs.startMatch(.wbbl)
+        hs.gameStartTime = day(14, 40, 47)
+        r.equal("Start time 2:40:47pm is stored as 2:40:00pm", hs.gameStartTime, day(14, 40))
     }
 
     private static func scenario(_ r: Recorder, _ name: String, _ comp: Competition, start: Date, ball: Date,
-                                 stops: [(Date, Date)], secondBall: Date, secondStops: [(Date, Date)], expect: [Int]) {
+                                 stops: [(Date, Date)], secondBall: Date, secondStops: [(Date, Date)], expect: [Int],
+                                 startSeconds: Int = 0) {
         func mins(_ d: Date) -> Int {
             let c = Calendar.current.dateComponents([.hour, .minute], from: d)
             return (c.hour ?? 0) * 60 + (c.minute ?? 0)
         }
         let ms = MatchState(); ms.startMatch(comp)
-        ms.gameStartTime = start
+        // startSeconds > 0 reproduces the 1.5 (116/117) iPad-vs-Mac bug: a start time set with the
+        // header picker kept the hidden seconds of the moment the match was created.
+        ms.gameStartTime = start.addingTimeInterval(Double(startSeconds))
         ms.recordFirstBall(at: ball)
         var errors: [String] = []
         for (a, b) in stops { if let e = ms.recordStoppage(from: a, to: b) { errors.append(e) } }
@@ -438,6 +460,98 @@ enum BoundaryLineSelfTests {
         ms.startMatch(.odc)
         r.equal("Flow: new match starts before play with nothing open",
                 [ms.matchPhase == .before ? 1 : 0, ms.openStoppageStart == nil ? 1 : 0, ms.secondInningsStarted ? 1 : 0], [1, 1, 0])
+    }
+
+    // MARK: 11. 1.5.1 features (announcement, read-back, cut-off, undo, report, iCloud payload)
+    // MARK: 12. Review fixes (25 Dec 2026): 2nd innings left with no more overs than bowled; restart after midnight
+    private static func reviewFixes(_ r: Recorder) {
+        // Restart clock times earlier than (or equal to) the stop are read as the next day; the screens ask first.
+        r.equal("Midnight: 15:40 stop, 15:20 restart is read as the next day",
+                TU.restartIsNextDay(stop: day(15, 40), restart: day(15, 20)), true)
+        r.equal("Midnight: 15:40 stop, 16:00 restart is the same day",
+                TU.restartIsNextDay(stop: day(15, 40), restart: day(16)), false)
+        r.equal("Midnight: 23:50 stop, 00:20 restart is the next day",
+                TU.restartIsNextDay(stop: day(23, 50), restart: day(0, 20)), true)
+        r.equal("Midnight: restart at the same clock time as the stop is the next day",
+                TU.restartIsNextDay(stop: day(20, 5), restart: day(20, 5)), true)
+
+        // WBBL 2nd innings, 30 min lost: 30 / 3.75 = 8 overs lost, 20 -> 12 (cl. 13.7.2.2.1).
+        let w = CompRules.wbbl
+        func sheet(_ overs: Int, _ balls: Int, lost: Int = 30) -> SecondInningsWorksheet {
+            SecondInningsWorksheet.calculate(
+                rules: w, inningsStart: day(21, 10), restart: TU.addMin(day(22, 10), lost), initialOvers: 20,
+                delays: [InningsDelay(start: day(22, 10), end: TU.addMin(day(22, 10), lost), allowanceMinutes: 0)],
+                completedOvers: overs, completedBalls: balls)
+        }
+        r.equal("2nd inns: 30 min lost -> 12 overs", sheet(16, 0).revisedOvers, 12)
+        r.equal("2nd inns: 12 revised, 16.0 bowled -> cannot continue", sheet(16, 0).inningsCannotContinue, true)
+        r.equal("2nd inns: 12 revised, 12.0 bowled -> innings complete, cannot continue", sheet(12, 0).inningsCannotContinue, true)
+        r.equal("2nd inns: 12 revised, 11.5 bowled -> continues", sheet(11, 5).inningsCannotContinue, false)
+        r.equal("2nd inns: nothing entered as bowled -> no end message", sheet(0, 0).inningsCannotContinue, false)
+
+        let ms = MatchState(); ms.startMatch(.wbbl)
+        let dls = ms.secondInningsEndMessage(sheet(16, 0)) ?? ""
+        r.check("2nd inns end message: 16.0 bowled -> cannot continue, DLS", dls.contains("cannot continue") && dls.contains("DLS"), dls)
+        // 68 min lost: 18.13 -> 18 overs lost, 20 -> 2; 3.0 bowled is below the 5-over minimum.
+        let short = sheet(3, 0, lost: 68)
+        let none = ms.secondInningsEndMessage(short) ?? ""
+        r.check("2nd inns end message: 3.0 bowled of a 2-over revision -> no result", short.revisedOvers == 2 && none.contains("no result"), none)
+        r.check("2nd inns: no end message while the innings can continue", ms.secondInningsEndMessage(sheet(11, 5)) == nil)
+
+        // Match-day flow: overs bowled entered, then a stoppage that leaves fewer overs.
+        ms.gameStartTime = day(19, 40)
+        ms.recordFirstBall(at: day(19, 40))
+        ms.beginSecondInnings(at: ms.firstInningsPlan.secondStart, overs: ms.firstInningsPlan.oversPerTeam)
+        ms.secondInningsCompletedOvers = 16
+        let err = ms.recordStoppage(from: day(22, 10), to: day(22, 40))
+        r.equal("Flow 2nd inns: 22:10-22:40 stoppage accepted", err ?? "accepted", "accepted")
+        r.equal("Flow 2nd inns: 16 bowled, revised 12 -> cannot continue",
+                [ms.secondInningsLive.revisedOvers, ms.secondInningsLive.inningsCannotContinue ? 1 : 0], [12, 1])
+        r.check("Flow 2nd inns: the blocking warning says the innings cannot continue",
+                ms.blockingWarnings.contains { $0.message.contains("cannot continue") })
+        r.check("Flow 2nd inns: old 'check the stoppage times' wording is gone",
+                !ms.blockingWarnings.contains { $0.message.contains("do not use this result") })
+    }
+
+    private static func improvements(_ r: Recorder) {
+        let ms = MatchState(); ms.startMatch(.wbbl)
+        ms.gameStartTime = day(19, 40)
+        ms.recordFirstBall(at: day(19, 40))
+        // Undo: record W3's stoppage through the undo centre, then undo it.
+        UndoCenter.shared.perform(ms, "test") { ms.recordStoppage(from: day(20), to: day(20, 20)) == nil }
+        r.equal("Undo: stoppage recorded -> 18 overs a side", ms.firstInningsPlan.oversPerTeam, 18)
+        let a = ms.currentAnnouncement
+        r.check("Announcement: restart, overs, break, finish and bowlers",
+                a.contains("resumes \(TU.shortTime(day(20, 20)))") && a.contains("18 overs a side") && a.contains("10 min break")
+                && a.contains("match ends \(TU.shortTime(day(22, 26)))") && a.contains("Max 4 overs per bowler"), a)
+        let rb = ms.readBack(stoppedAt: day(21), restart: day(21, 12), oversFaced: 7)
+        r.check("Read-back: times, minutes lost and overs faced", rb.contains("12 min lost") && rb.contains("overs faced: 7"), rb)
+
+        // Cut-off: at the cut-off there are still the minimum overs; one minute later there are not.
+        if let cut = ms.latestRestartForResult(stoppedAt: day(20, 40)) {
+            let at = ms.previewOvers(stoppedAt: day(20, 40), resumingAt: cut) ?? 0
+            let after = ms.previewOvers(stoppedAt: day(20, 40), resumingAt: TU.addMin(cut, 1)) ?? 0
+            r.check("Cut-off: \(TU.shortTime(cut)) gives >= 5 overs, a minute later gives fewer",
+                    at >= ms.minimumOversForResult && after < ms.minimumOversForResult, "at \(at), after \(after)")
+        } else { r.check("Cut-off found for a stop at 8:40pm", false) }
+
+        // Report and iCloud payload are made from the recorded match.
+        let snap = ms.undoPoint()
+        let payload = CloudSync.Payload(snapshot: snap, modified: day(21), deviceID: "A", deviceName: "iPad")
+        let other = MatchState()
+        if let d = CloudSync.encode(payload), let back = CloudSync.decode(d) {
+            other.restoreUndoPoint(back.snapshot)
+            r.equal("iCloud payload: another device gets the same match (overs, delays, match end)",
+                    [other.firstInningsPlan.oversPerTeam, other.firstInningsDelays.count,
+                     TU.signedMinBetween(other.firstInningsPlan.secondCessation, ms.firstInningsPlan.secondCessation)], [18, 1, 0])
+        } else { r.check("iCloud payload encodes and decodes", false) }
+        if let url = MatchReport.pdf(ms), let data = try? Data(contentsOf: url) {
+            r.check("Match report PDF is created", data.count > 2000 && data.prefix(4) == Data("%PDF".utf8), "\(data.count) bytes")
+        } else { r.check("Match report PDF is created", false) }
+
+        UndoCenter.shared.undo(ms)
+        r.equal("Undo: back to no stoppages and 20 overs a side",
+                [ms.firstInningsDelays.count, ms.firstInningsPlan.oversPerTeam], [0, 20])
     }
 
     // MARK: 7. BBL|16 (Playing Conditions dated 1 December 2026)
